@@ -187,6 +187,41 @@ function Read-Installation{
   foreach($action in $task.Actions){Find-Product '计划任务' "$($task.TaskPath)$($task.TaskName)" "$($action.Execute) $($action.Arguments)" ($task.State -eq 'Running')}
  }
 }
+# 只检查引用目标，绝不执行 COM 命令。保留每个注册位置，不要求双视图齐全。
+function Resolve-Server($Entry){
+ $raw=[Environment]::ExpandEnvironmentVariables($Entry.Command).Trim()
+ $pathName=''
+ if($Entry.Type -eq 'InprocServer32'){
+  if($raw -match '^"([^"]+\.dll)"$' -or $raw -match '^([^"]+\.dll)$'){$pathName=$Matches[1]}
+ }elseif($Entry.Type -eq 'LocalServer32'){
+  if($raw -match '^"([^"]+\.exe)"(?:\s.*)?$' -or $raw -match '^([^"]+?\.exe)(?:\s.*)?$'){$pathName=$Matches[1]}
+ }
+ $state='路径无法核实'
+ try{
+  if($pathName -and (Test-LocalPath $pathName)){
+   $pathName=[IO.Path]::GetFullPath($pathName)
+   if($Entry.View -eq 32 -and [Environment]::Is64BitProcess -and $Entry.Type -eq 'InprocServer32'){
+    $prefix=[Environment]::SystemDirectory+'\'
+    if($pathName.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){
+     $pathName=Join-Path ([Environment]::GetFolderPath('SystemX86')) $pathName.Substring($prefix.Length)
+    }
+   }
+   $state=if(Test-Path -LiteralPath $pathName -PathType Leaf -ErrorAction Stop){'文件存在'}else{'未找到文件'}
+  }
+ }catch{$state="读取失败：$($_.Exception.Message)"}
+ [pscustomobject]@{Key=$Entry.Key;View=$Entry.View;Type=$Entry.Type;Path=$pathName;Status=$state}
+}
+function Test-CurrentTip($Tip,$ClassId){
+ if(!$registered.ContainsKey($ClassId)){Set-Limit $Tip '当前 TIP 未找到 COM 服务注册，不能据此断定卸载';return}
+ foreach($entry in $registered[$ClassId]){
+  $target=Resolve-Server $entry
+  $reason="$Tip  $($target.View) 位 $($target.Type)  $($target.Status)  $($target.Path)"
+  Find-Product '当前用户引用' $Tip "$($entry.Command) $($entry.Label)" $true
+  if($target.Status -ne '文件存在'){Set-Limit $entry.Key $reason;continue}
+  $kind=if($target.Path -eq ([IO.Path]::Combine([Environment]::SystemDirectory,'InputMethod\CHS\ChsIME.exe'))){'系统输入组件'}else{'当前 TIP 组件'}
+  Add-Finding '系统' $kind $entry.Key $reason
+ }
+}
 function Read-Components{
  $servers=@{}
  $script:registered=@{}
@@ -203,12 +238,14 @@ function Read-Components{
     try{
      $pathName=[string]$server.GetValue('')
      $info="$($cls.GetValue('')) $pathName"
-     if($sub -eq 'InprocServer32' -and $pathName){
-      $registered[$id]="$($registered[$id]) $pathName"
-     }
+     $view=if($root -like '*WOW6432Node' -or ![Environment]::Is64BitOperatingSystem){32}else{64}
+     $entry=[pscustomobject]@{Key=$server.Name;View=$view;Type=$sub;Command=$pathName;Label=$cls.GetValue('')}
+     if(!$registered.ContainsKey($id)){$registered[$id]=@()}
+     $registered[$id]+=$entry
      if($info -match $pattern){
       $servers[$id]="$($servers[$id]) $info"
-      Find-Product 'COM（只读）' $server.Name $info $true
+      $target=Resolve-Server $entry
+      Find-Product 'COM（只读）' $server.Name "$info  $view 位 $sub  $($target.Status) $($target.Path)" $true
      }
     }finally{$server.Dispose()}
    }
@@ -342,20 +379,110 @@ function Set-Limit($Name,$Message){
  $script:incomplete=$true
  Add-Finding '系统' '扫描受限' $Name $Message
 }
-function Read-Settings{
- $script:snapshot=[ordered]@{Tips=@();Default='';Keys=@{};Sources=@{};TipStatus='空';DefaultStatus='空';KeyStatus='不存在';Candidates=@()}
- $s=$snapshot
+$tipPattern='^[0-9a-f]{4}:(?:[0-9a-f]{8}|(?:\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}){2})\z'
+function Test-TipList($List){
+ if($List -isnot [array] -or !$List.Count){return $false}
+ foreach($v in $List){if($v -isnot [string] -or $v -notmatch $tipPattern){return $false}}
+ return $true
+}
+function Invoke-LegacyQuery([ValidateSet('Tips','Default')]$Field){
+ if(![Environment]::Is64BitProcess){throw '需要 64 位 PowerShell'}
+ $exe=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+ # 固定只读命令，无用户输入。子进程不读取配置文件，不变更执行策略。
+ $code=@'
+$ErrorActionPreference='Stop'
+$WarningPreference='SilentlyContinue'
+$ProgressPreference='SilentlyContinue'
+if(![Environment]::Is64BitProcess -or $PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1){exit 2}
+Import-Module (Join-Path $PSHOME 'Modules\International\International.psd1')
+'@
+ if($Field -eq 'Tips'){
+  $code+=[Environment]::NewLine+'$value=@(Get-WinUserLanguageList | ForEach-Object {$_.InputMethodTips} | Where-Object {$_})'
+ }else{
+  $code+=[Environment]::NewLine+@'
+$o=Get-WinDefaultInputMethodOverride
+if($null -eq $o){$value=''}elseif($o -is [string]){$value=$o}elseif($o.InputMethodTip){$value=[string]$o.InputMethodTip}else{exit 3}
+'@
+ }
+ $code+=[Environment]::NewLine+'[Console]::WriteLine((ConvertTo-Json -Compress -InputObject @{Value=$value;Version=51}))'
+ $proc=[Diagnostics.Process]::new()
+ try{
+  $start=$proc.StartInfo
+  $start.FileName=$exe
+  $start.Arguments='-NoLogo -NoProfile -NonInteractive -Command "'+$code+'"'
+  $start.UseShellExecute=$false
+  $start.CreateNoWindow=$true
+  $start.RedirectStandardOutput=$true
+  $start.RedirectStandardError=$true
+  if(!$proc.Start()){throw '无法启动备用查询'}
+  $output=$proc.StandardOutput.ReadToEndAsync()
+  $errors=$proc.StandardError.ReadToEndAsync()
+  if(!$proc.WaitForExit(10000)){$proc.Kill();throw '备用查询超时'}
+  if(!$output.Wait(1000) -or !$errors.Wait(1000)){throw '备用输出超时'}
+  if($proc.ExitCode -ne 0 -or $errors.Result.Trim()){throw "备用查询异常，退出码 $($proc.ExitCode)"}
+  return $output.Result
+ }finally{$proc.Dispose()}
+}
+function Get-LegacyValue($Field){
+ $json=Invoke-LegacyQuery $Field
+ if($json -isnot [string] -or $json.Trim() -notmatch '^\{' -or $json.Length -gt 65536){throw '备用输出无效'}
+ $result=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+ if($result.Version -isnot [long] -and $result.Version -isnot [int]){throw '备用版本标记无效'}
+ if($result.Version -ne 51){throw '备用版本不符'}
+ if($Field -eq 'Tips'){
+  if(!(Test-TipList $result.Value)){throw '备用键盘列表无效'}
+ }elseif($result.Value -isnot [string] -or ($result.Value -and $result.Value -notmatch $tipPattern)){throw '备用默认覆盖无效'}
+ return $result
+}
+function Read-International($s){
+ $s.TipSource=$s.DefaultSource="PowerShell $($PSVersionTable.PSVersion)"
  try{
   $s.Tips=@(Get-WinUserLanguageList -ErrorAction Stop | ForEach-Object {$_.InputMethodTips} | Where-Object {$_})
-  if($s.Tips.Count){$s.TipStatus='已读取'}else{Set-Limit 'Get-WinUserLanguageList' '返回空，无法确认当前键盘'}
- }catch{$s.TipStatus='读取失败';Set-Limit 'Get-WinUserLanguageList' $_.Exception.Message}
+  if(!(Test-TipList $s.Tips)){throw '原生键盘列表为空或格式异常'}
+  $s.TipStatus='已读取'
+ }catch{
+  $s.NativeTipError=$_.Exception.Message
+  $s.Tips=@();$s.TipStatus='读取失败'
+  if($PSVersionTable.PSVersion.Major -ge 7){
+   try{
+    $s.Tips=(Get-LegacyValue Tips).Value
+    $s.TipSource='Windows PowerShell 5.1 备用';$s.TipStatus='已读取'
+   }catch{Set-Limit '备用键盘查询' $_.Exception.Message}
+  }
+  if($s.TipStatus -ne '已读取'){Set-Limit 'Get-WinUserLanguageList' $s.NativeTipError}
+ }
  try{
   $override=Get-WinDefaultInputMethodOverride -ErrorAction Stop
   if($override -is [string]){$s.Default=$override}
-  elseif($override){$s.Default=[string]$override.InputMethodTip}
-  if($s.Default){$s.DefaultStatus='已读取'}
-  elseif($override){$s.DefaultStatus='无法解析';Set-Limit '默认覆盖' '命令返回了无法识别的对象'}
- }catch{$s.DefaultStatus='读取失败';Set-Limit 'Get-WinDefaultInputMethodOverride' $_.Exception.Message}
+  elseif($null -ne $override){
+   if(!$override.InputMethodTip){throw '无法识别默认覆盖对象'}
+   $s.Default=[string]$override.InputMethodTip
+  }
+  if($s.Default -and $s.Default -notmatch $tipPattern){throw '默认覆盖格式异常'}
+  if(!$s.Default -and $s.RegistryDefault){throw '默认覆盖返回空，注册表有值'}
+ }catch{
+  $s.NativeDefaultError=$_.Exception.Message
+  $s.Default='';$s.DefaultStatus='读取失败'
+  if($PSVersionTable.PSVersion.Major -ge 7){
+   try{
+    $s.Default=(Get-LegacyValue Default).Value
+    $s.DefaultSource='Windows PowerShell 5.1 备用';$s.DefaultStatus='空'
+   }catch{Set-Limit '备用默认覆盖查询' $_.Exception.Message}
+  }
+  if($s.DefaultStatus -eq '读取失败'){Set-Limit 'Get-WinDefaultInputMethodOverride' $s.NativeDefaultError}
+ }
+ if($s.Default){$s.DefaultStatus='已读取'}
+ if($s.Contains('RegistryDefault') -and $s.DefaultStatus -ne '读取失败' -and $s.Default -ne $s.RegistryDefault){
+  $s.DefaultStatus='来源冲突';Set-Limit '默认覆盖' "命令与 User Profile 不一致：$($s.RegistryDefault)"
+ }
+ if($s.TipSource -like '*备用' -and !$s.Candidates.Count){Set-Limit '备用键盘查询' '缺少 User Profile 候选，无法交叉验证'}
+ if($s.DefaultSource -like '*备用' -and $s.Default -and !$s.Contains('RegistryDefault') -and $s.Default -notin $s.Tips){
+  Set-Limit '备用默认覆盖查询' '缺少可核对的当前键盘或默认值'
+ }
+}
+function Read-Settings{
+ $script:snapshot=[ordered]@{Tips=@();Default='';Keys=@{};Sources=@{};TipStatus='空';DefaultStatus='空';KeyStatus='不存在';Candidates=@()}
+ $s=$snapshot
  $user='HKCU:\Control Panel\International\User Profile'
  $hot='HKCU:\Control Panel\Input Method\Hot Keys','HKCU:\Keyboard Layout\Toggle','HKCU:\Software\Microsoft\CTF\HotKeys','HKCU:\Software\Microsoft\CTF\PreservedKey'
  $paths=@($user,'HKCU:\Software\Microsoft\CTF\SortOrder','HKCU:\Software\Microsoft\CTF\TIP','HKCU:\Keyboard Layout\Preload','HKCU:\Keyboard Layout\Substitutes')+$hot
@@ -376,11 +503,9 @@ function Read-Settings{
   if($k -match ' → ([0-9a-f]{4}:(?:[0-9a-f]{8}|\{[0-9a-f-]{36}\}\{[0-9a-f-]{36}\}))$'){$s.Candidates+=$Matches[1]}
   if($k -match ' → InputMethodOverride$'){
    $s.RegistryDefault=$values[$k]
-   if($s.DefaultStatus -ne '读取失败' -and $s.Default -ne $values[$k]){
-    $s.DefaultStatus='来源冲突';Set-Limit '默认覆盖' "命令与 User Profile 不一致：$($values[$k])"
-   }
   }
  }
+ Read-International $s
  if($s.TipStatus -eq '已读取' -and !$s.Candidates.Count -and $s.Sources[$user].Status -eq '已读取'){
   Add-Finding '系统' '备用查询' $user '未发现可交叉核对的键盘标识'
  }
@@ -396,9 +521,7 @@ function Read-Settings{
   if(!$tip){continue}
   if($tip -match '^[0-9a-f]{4}:(\{[0-9a-f-]{36}\})(\{[0-9a-f-]{36}\})$'){
    $cls=$Matches[1];$langId=$Matches[2]
-   if($registered -and $registered.ContainsKey($cls)){
-    Find-Product '当前用户引用' $tip $registered[$cls] $true
-   }elseif($fullScan){Set-Limit $tip '当前 TIP 组件未核实，不能据此断定卸载'}
+   if($fullScan){Test-CurrentTip $tip $cls}
   }elseif($tip -match '^[0-9a-f]{4}:([0-9a-f]{8})$'){
    $layout="HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layouts\$($Matches[1])"
    if(!(Test-Path -LiteralPath $layout)){Set-Limit $tip '未找到布局键，请结合替代布局人工核实'}
@@ -461,7 +584,7 @@ function Start-Check([bool]$Full=$true){
  foreach($product in $products){if($Full -and (!$selected -or $selected -eq $product)){$states[$product]=Get-State $product}}
  foreach($row in $findings){
   if($row.Kind -in '读取失败','扫描受限'){$row.Category='扫描不完整'}
-  elseif($row.Kind -eq '键盘布局'){$row.Category='Windows 系统组件'}
+  elseif($row.Kind -in '键盘布局','系统输入组件'){$row.Category='Windows 系统组件'}
   elseif($row.Owner -eq '系统'){$row.Category='系统配置'}
   elseif($states.ContainsKey($row.Owner)){$row.Category=$states[$row.Owner]}
   if($row.Kind -eq '已确认失效引用'){$row.Category=$row.Kind}
@@ -481,8 +604,8 @@ function Get-Summary{
  }
  $unknown=@($findings | Where-Object Owner -eq '待核实').Count
  if($unknown){"[归属待核实] $unknown 项，含未识别 TIP，不据此判定失效"}
- "[当前键盘 / $($snapshot.TipStatus)] $($snapshot.Tips -join '，')"
- "[默认覆盖 / $($snapshot.DefaultStatus)] $($snapshot.Default)"
+ "[当前键盘 / $($snapshot.TipStatus) / $($snapshot.TipSource)] $($snapshot.Tips -join '，')"
+ "[默认覆盖 / $($snapshot.DefaultStatus) / $($snapshot.DefaultSource)] $($snapshot.Default)"
  "[快捷键 / $($snapshot.KeyStatus)] 请在高级键盘设置核实 Ctrl+Space"
  if($snapshot.RegistryDefault){"[User Profile 默认覆盖线索] $($snapshot.RegistryDefault)"}
  if($snapshot.Candidates){"[User Profile 候选，仅供核对] $($snapshot.Candidates -join '，')"}

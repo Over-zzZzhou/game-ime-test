@@ -1,0 +1,374 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>游戏输入法横测 · 截图版 公开版 1.0</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f6;color:#18303a;font:15px/1.65 "Microsoft YaHei",sans-serif;margin:0 auto;padding:26px 3%;max-width:1480px}header,nav,.stats,footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px}header,footer{justify-content:space-between}h1{font-size:26px;margin:0}small,footer,p{color:#536975}a{color:#066d78}button,select,input{font:inherit;font-size:14px;padding:7px 9px;border:1px solid #c8d6da;background:white;border-radius:6px;color:inherit;max-width:100%}button,select{cursor:pointer}button:hover,.on{background:#155961;color:white}.stats{margin:18px 0}.stats div{background:#163840;color:#f7fafc;border-radius:10px;padding:14px 19px;flex:1;min-width:175px}.stats b{display:block;font-size:25px;color:#9ee3d3}section,details{background:white;border:1px solid #d8e3e6;border-radius:10px;padding:14px 18px;margin:12px 0}summary{cursor:pointer;font-weight:bold}.grid{overflow:auto;padding:0}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{padding:9px;border-bottom:1px solid #e3eaec}th{font-size:13px;background:#e5edef}tr:hover td{background:#f3f9fa}td:first-child{font-weight:bold;position:sticky;left:0;background:#fff;padding-left:15px}td input{width:138px}td input.note{width:170px}td select{padding:6px 3px}.good{color:#08745d;font-weight:bold}.bad{color:#b54c29}.links a{display:inline-block;padding:5px 15px 3px 0}p{margin:6px 0}#status{font-size:13px}#warn{color:#a44617}footer{font-size:13px}
+dialog{color:inherit;border:0;border-radius:14px;padding:22px;width:min(830px,96vw);max-height:92vh;box-shadow:0 16px 70px #0004}
+dialog::backdrop{background:#09252fb0}h2{margin:0;font-size:22px}#drop{margin:15px 0;padding:16px;background:#f0f8f7;border:2px dashed #8bc7c0;border-radius:10px;text-align:center}
+#drop.hot,tr.hot td{background:#cdf1e7}#gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:12px}
+figure{margin:0;padding:9px;border:1px solid #d8e3e6;border-radius:8px}figure img{width:100%;height:115px;background:#162d36;object-fit:contain;cursor:zoom-in;border-radius:5px}figure input,#memo{width:100%;font:inherit;padding:8px;border:1px solid #bdcfd3;border-radius:6px;margin:6px 0;resize:vertical}dialog label{display:block;margin-top:14px}
+#zoom{width:97vw}#viewport{overflow:auto;max-height:78vh;margin-top:10px}#large{display:block;max-width:100%;margin:auto;cursor:zoom-in}#large.actual{max-width:none;cursor:zoom-out}
+.bar{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;font-size:14px;margin:10px 0;color:#236466}
+button.has{background:#dbf3ed;color:#094a40;border-color:#95cdbf}button:disabled{opacity:.5;cursor:default}td:first-child{z-index:1}td{padding:7px}td select{font-size:13px}td input.note{min-width:150px}#photoStatus{max-width:68%}
+</style>
+<header><div><small>Windows 10 游戏兼容性对照 · 公开版 1.0</small><h1>游戏输入法横测</h1></div><div><button id=read>导入 ZIP / JSON</button> <button id=save>导出含图 JSON</button> <button id=pack class=on>打包导出 ZIP</button><input id=file hidden type=file accept=".json,.zip"></div></header>
+<details><summary>批量填入版本</summary>　<button id=copy>① 复制 PowerShell 命令</button>　<input id=versions placeholder="② 在此粘贴结果" autocomplete=off> <button id=fill>③ 填入所有场景</button>
+<p id=report>在普通 PowerShell 7 中粘贴并运行，结果自动复制到剪贴板。这里只填空白格，不改测试成绩。</p>
+<details><summary>查看命令和数据来源</summary><p>读取卸载信息和已注册的本地 TSF 文件属性。微软拼音标记 OS 构建号。组件版本未必等于发行版，冲突时保留空白。不会读取输入内容或上传结果。</p><textarea id=cmd readonly style="width:100%;height:190px">&amp; {
+ $records = [Collections.Generic.List[object]]::new()
+ $patterns = [ordered]@{
+  &#x27;青简&#x27;=&#x27;青简|Qingjian&#x27;
+  &#x27;清风&#x27;=&#x27;清风输入法|WindInput&#x27;
+  &#x27;小狼毫&#x27;=&#x27;小狼毫|Weasel&#x27;
+  &#x27;微信&#x27;=&#x27;微信输入法|微信键盘|WeType|WeChatInput|WeixinInput&#x27;
+  &#x27;搜狗&#x27;=&#x27;搜狗(拼音)?输入法|Sogou(Pinyin|PY|Input)&#x27;
+  &#x27;百度&#x27;=&#x27;百度(拼音)?输入法|Baidu(Pinyin|PY|Input)&#x27;
+  &#x27;手心&#x27;=&#x27;手心输入法|PalmInput|PalmIME&#x27;
+  &#x27;讯飞&#x27;=&#x27;讯飞(语音)?输入法|iFly(IME|Input|Pinyin)|XunfeiInput&#x27;
+  &#x27;水杉&#x27;=&#x27;水杉输入法|Metasequoia|MSIME[-_ ]?Windows&#x27;
+ }
+ function Add-QjVersion([string]$Name,[string]$Ver,[string]$From) {
+  $nameOnly=($Name -replace &#x27;\s&#x27;,&#x27;&#x27;)
+  if ($nameOnly -match &#x27;卸载|更新助手|皮肤|词库|Uninstall|Updater|Dictionary|SogouWB|五笔输入法&#x27;) {return}
+  foreach ($k in $patterns.Keys) {
+   if($nameOnly -notmatch $patterns[$k]){continue}
+   $v=([regex]::Match(($Ver -replace &#x27;,\s*&#x27;,&#x27;.&#x27;),&#x27;\d+(?:\.\d+){1,4}(?:[-+][0-9a-zA-Z.-]+)?&#x27;)).Value
+   if(!$v){$v=([regex]::Match($Name,&#x27;(?&lt;!\d)\d+(?:\.\d+){2,3}&#x27;)).Value}
+   if(!$v -or $v -match &#x27;^0(\.0)+$&#x27;){return}
+   $id=$k
+   if($k -eq &#x27;手心&#x27;){
+    if($v -match &#x27;^5\.&#x27;){ $id=&#x27;手心5&#x27; }elseif($v -match &#x27;^3\.&#x27;){ $id=&#x27;手心3&#x27; }else{return}
+   }
+   $records.Add([pscustomobject]@{Name=$id;Version=$v;Source=$From})
+   return
+  }
+ }
+ foreach($root in &#x27;HKLM:\SOFTWARE&#x27;,&#x27;HKLM:\SOFTWARE\WOW6432Node&#x27;,&#x27;HKCU:\SOFTWARE&#x27;,&#x27;HKCU:\SOFTWARE\WOW6432Node&#x27;){
+  foreach($app in (Get-ItemProperty -Path &quot;$root\Microsoft\Windows\CurrentVersion\Uninstall\*&quot; -ErrorAction SilentlyContinue)){
+   if($app.DisplayName){Add-QjVersion $app.DisplayName $app.DisplayVersion &#x27;安装记录&#x27;}
+  }
+ }
+ foreach($tip in (Get-ChildItem -LiteralPath &#x27;HKLM:\SOFTWARE\Microsoft\CTF\TIP&#x27; -ErrorAction SilentlyContinue)){
+  $id=$tip.PSChildName
+  if($id -notmatch &#x27;^\{[0-9a-f-]{36}\}$&#x27;){continue}
+  $cls=Get-Item -LiteralPath &quot;Registry::HKEY_CLASSES_ROOT\CLSID\$id\InprocServer32&quot; -ErrorAction SilentlyContinue
+  if(!$cls){continue}
+  $path=[Environment]::ExpandEnvironmentVariables([string]$cls.GetValue(&#x27;&#x27;)).Trim(&#x27;&quot;&#x27;)
+  if($path -notmatch &#x27;^[a-z]:\\.*\.dll$&#x27;){continue}
+  $dll=Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+  if(!$dll){continue}
+  $info=$dll.VersionInfo
+  $ver=if($info.ProductVersion){$info.ProductVersion}else{$info.FileVersion}
+  $label=&quot;$($dll.Directory.Name) $($dll.Name) $($info.ProductName) $($info.FileDescription)&quot;
+  Add-QjVersion $label $ver &#x27;TSF组件&#x27;
+ }
+ $os=Get-ItemProperty &#x27;HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion&#x27;
+ $records.Add([pscustomobject]@{Name=&#x27;微软拼音&#x27;;Version=&quot;OS $($os.CurrentBuild).$($os.UBR)&quot;;Source=&#x27;系统版本&#x27;})
+ $result=@($records | Sort-Object Name,Source,Version -Unique)
+ $result | Format-Table -AutoSize
+ $json=ConvertTo-Json -InputObject $result -Compress
+ Set-Clipboard -Value $json
+ Write-Host &#x27;版本结果已复制。请回到横测表，粘贴进版本框。&#x27;
+}
+</textarea></details></details>
+<p>统计仅依据选项。若某场景只做了部分复测，跨场景计数仅代表各标签都有通过记录的产品数。留空不计为失败，异常以备注和截图为准。</p><div class=stats id=stats></div>
+<details><summary>测试方法与参考链接</summary><div class=links id=links></div>
+<p>按需选择输入法测试。全部使用简体全拼，微软拼音保留在系统中。安装后重新启动游戏。清风先测默认，最后单测 Valve 兼容模式。不要同时运行多个安装程序。</p>
+<p>同一场景输入 nihao，停 2 秒后空格选词，按一次退格。保留部分已上屏文字，移开鼠标，再输入 nihao，观察候选框是否跟随新的组句起点。再用一串 n 测翻页选词。不要发送或兑换。重复两次，偶发异常记在备注里。</p>
+<p>基本通过要求候选可见、能选词上屏且没有卡死或抢焦点。完整通过另要求立即出现、定位跟随、退格正常、长串可选。切换键单独记录，测试时先离开输入框，再用该输入法已配置的切换键。</p>
+<p>手心提供两个版本的记录行，可分别记录。每个场景按产品去重，清风两种模式、手心两个版本分别只算一款。跨场景统计只认同一行配置在全部场景通过。未完成的记录不算失败。</p></details>
+<nav id=tabs></nav><section><b id=scene></b>　<button id=rename>修改场景名</button> <button id=add>＋ 添加游戏或窗口模式</button> <button id=remove>移除自建场景</button><p id=prior></p></section>
+<small>点击「截图」后按 Ctrl + V，或将图片拖到对应行。每项可加多张，留空不影响成绩。</small><div class="bar"><span id=totals></span> <span id=state role=status></span></div>
+<dialog id=panel>
+<header><div><small id=where></small><h2 id=who></h2></div><div><button id=prev>上一项</button> <button id=next>下一项</button> <button id=close class=on>完成</button></div></header>
+<div id=drop><b>在这里按 Ctrl + V 粘贴截图</b><br>也可拖入图片，或 <button id=pick>选择图片…</button> <input type=file multiple hidden id=images accept="image/png,image/jpeg,image/webp"><br><small>PNG、JPG、WebP · 保留原图 · 每张最多 20 MiB，合计最多 128 MiB</small></div>
+<div id=gallery></div>
+<label>本项备注<textarea id=memo rows=3 maxlength=600 placeholder="无法截图的现象直接写在这里，关闭面板后保留"></textarea></label>
+<footer><span id=photoStatus></span><button id=pack2>导出全部记录和截图 ZIP</button></footer>
+</dialog>
+<dialog id=zoom><header><small>点击图片可切换原始大小</small><button id=zoomClose>关闭</button></header><div id=viewport><img id=large alt="截图预览"></div></dialog>
+<section class=grid><table><thead id=head></thead><tbody id=body></tbody></table></section>
+<footer><span id=status></span><span id=warn>仅本地记录。关闭前建议打包导出 ZIP，换浏览器或移动文件后可重新导入。</span></footer>
+<details><summary>跨场景成绩</summary><div id=all></div></details>
+<script>
+const $=id=>document.getElementById(id), key='game-ime-test-public-1'
+const names=['微软拼音','青简基线','清风 · 默认','清风 · Valve','小狼毫','微信输入法','搜狗拼音','百度输入法','手心 · 3.3 正式','讯飞输入法','水杉输入法','手心 · 5.0 Beta（可选）']
+const sites={'水杉':'https://github.com/metasequoiaime/MSIME-Windows/releases','清风':'https://cn.windinput.com/download','小狼毫':'https://rime.im/download/','微信':'https://z.weixin.qq.com/','搜狗':'https://shurufa.sogou.com/','百度':'https://shurufa.baidu.com/','手心':'https://www.xinshuru.com/','讯飞 PC（待核实）':'https://srf.xunfei.cn/winpc/'}
+const fields=['候选显示','选词上屏','位置','首个退格','长串翻页','稳定性','框外切换']
+const opts=[['立即','延迟','不显示','偶发'],['正常','盲打','失败'],['跟随','鼠标','固定','错位','无框'],['正常','吞键','异常'],['正常','截断','异常'],['正常','抢焦点','卡死','闪退','其他异常'],['可切换','无反应','未配置']]
+const row=()=>({v:'',a:fields.map(()=>0),note:'',shots:[]}),scenario=n=>({name:n,rows:names.map(row)})
+const MB=1048576, limit=128*MB
+const validMime=['image/png','image/jpeg','image/webp']
+const seed=['Dota 2 · 无边框','梦之形 · 全屏'].map(scenario)
+let data=clean(seed),at=0
+function clean(x){
+ if(!Array.isArray(x)||x.length<2||x.length>40)throw Error()
+ return x.map((g,i)=>{
+ if(typeof g.name!=='string'||!g.name.trim()||g.name.length>70||x.some((v,j)=>j<i&&v.name===g.name)||!Array.isArray(g.rows)||![10,names.length].includes(g.rows.length))throw Error()
+ const rows=g.rows.slice()
+ if(rows.length===10){
+   rows.push(row(),row())
+   if(/^v?5[.]/i.test(String(rows[8]?.v).trim())){rows[11]=rows[8];rows[8]=row()}
+ }
+ return {name:g.name,rows:rows.map(r=>{
+ if(typeof r.v!=='string'||typeof r.note!=='string'||!Array.isArray(r.a)||r.a.length!==7||r.a.some((n,j)=>!Number.isInteger(n)||n<0||n>opts[j].length))throw Error()
+ return {v:r.v.slice(0,60),note:r.note.slice(0,600),a:r.a,shots:checkPics(r.shots)}
+ })}})
+}
+const ids=['微软拼音','青简','清风','清风','小狼毫','微信','搜狗','百度','手心3','讯飞','水杉','手心5']
+function resolveVersions(items){
+ if(!Array.isArray(items)||!items.length||items.length>500||items.some(r=>!r||!ids.includes(r.Name)||!['安装记录','TSF组件','系统版本'].includes(r.Source)||typeof r.Version!=='string'||! /^(OS )?\d+(?:\.\d+){1,4}(?:[-+][0-9a-zA-Z.-]+)?$/.test(r.Version)||r.Version.length>60))throw Error()
+ return ids.map(id=>{
+  let a=items.filter(x=>x.Name===id)
+  let official=a.filter(x=>x.Source!=='TSF组件')
+  if(official.length)a=official
+  let v=[...new Set(a.map(x=>x.Version))]
+  return v.length===1?{value:v[0],source:a[0].Source}:{value:'',source:v.length?'多条记录':'未找到'}
+ })
+}
+$('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('cmd').value);$('report').textContent='已复制。切换到 PowerShell 7，粘贴运行后再回来粘贴结果。'}
+ catch{$('cmd').closest('details').open=true;$('cmd').select();$('report').textContent='已选中命令，请按 Ctrl+C。'}
+}
+$('fill').onclick=()=>{
+ try{
+ const parsed=resolveVersions(JSON.parse($('versions').value))
+ let n=0,pending=new Set(),components=new Set(),conflicts=new Set()
+ for(const g of data)g.rows.forEach((r,i)=>{
+  const result=parsed[i]
+  if(!result.value){if(!r.v)pending.add(ids[i]+'（'+result.source+'）');return}
+  if(r.v){if(r.v!==result.value)conflicts.add(ids[i]);return}
+  if(result.source==='TSF组件')components.add(ids[i])
+  r.v=result.value;n++
+ })
+ $('report').textContent='已填入 '+n+' 格。微软拼音以 OS 标记系统版本。'+(components.size?'仅查到组件版本的有 '+[...components].join('、')+'。':'')+(pending.size?'待核对 '+[...pending].join('、')+'。':'')+(conflicts.size?'保留了已有的不同版本 '+[...conflicts].join('、')+'。':'')
+ persist();render()
+ }catch{$('report').textContent='请粘贴 PowerShell 自动复制的 JSON 结果。'}
+}
+function grade(r){
+ const a=r.a
+ if(a[0]===3||a[1]>1||a[5]>1)return -1
+ if(!a[0]||!a[1]||!a[5])return 0
+ return a.slice(0,6).every(v=>v===1)?2:1
+}
+function count(g,n){return new Set(g.rows.map((r,i)=>grade(r)>=n?(i===3?2:i===11?8:i):null).filter(i=>i!==null)).size}
+function across(d,n){return new Set(names.map((_,i)=>d.every(g=>grade(g.rows[i])>=n)?(i===3?2:i===11?8:i):null).filter(i=>i!==null)).size}
+function el(tag,txt){let b=document.createElement(tag);b.textContent=txt;return b}
+function update(){
+ const g=data[at]
+ $('stats').innerHTML=['本场基本通过','本场完整通过','所有标签均基本通过','所有标签均完整通过'].map((t,i)=>'<div>'+t+'<b>'+[count(g,1),count(g,2),across(data,1),across(data,2)][i]+' / 10 款</b></div>').join('')
+ $('all').replaceChildren()
+ g.rows.forEach((r,i)=>{
+ let a=grade(r),b=$('result'+i);b.textContent=['未通过','待测','基本','完整'][a+1];b.className=a<0?'bad':a?'good':''
+ let values=data.map(x=>grade(x.rows[i]));$('all').append(el('p',names[i]+'　基本通过 '+values.filter(x=>x>0).length+' / '+data.length+'　完整通过 '+values.filter(x=>x===2).length+' / '+data.length+'　待测 '+values.filter(x=>!x).length))
+ })
+}
+function render(){
+ $('tabs').replaceChildren();data.forEach((g,i)=>{let b=el('button',g.name);if(i===at)b.className='on';b.onclick=()=>{at=i;render()};$('tabs').append(b)})
+ $('scene').textContent=data[at].name;$('remove').disabled=at<2
+ $('prior').textContent='记录使用的输入区域和窗口模式。未测留空，截图公开前请检查昵称和个人信息。'
+ $('body').replaceChildren()
+ data[at].rows.forEach((r,i)=>{
+ let tr=el('tr','');tr.append(el('td',names[i]));photoCell(tr,r,i)
+ function edit(k,label){let td=el('td',''),x=document.createElement('input');x.className=k;x.placeholder=label;x.maxLength=k==='v'?60:600;x.value=r[k];x.oninput=()=>{r[k]=x.value;persist()};td.append(x);tr.append(td)}
+ edit('v','版本')
+ fields.forEach((f,j)=>{let td=el('td',''),x=document.createElement('select');x.setAttribute('aria-label',names[i]+f);['—',...opts[j]].forEach(s=>x.add(new Option(s)));x.selectedIndex=r.a[j];x.onchange=()=>{r.a[j]=x.selectedIndex;persist();update()};td.append(x);tr.append(td)})
+ let td=el('td','');td.id='result'+i;tr.append(td);edit('note','备注');$('body').append(tr)
+ });update()
+}
+$('rename').onclick=()=>{
+ const n=prompt('修改场景名和显示模式，保留所有测试记录和截图',data[at].name)?.trim()
+ if(!n||n===data[at].name)return
+ if(n.length>70||data.some(g=>g.name===n))return alert('名称重复或超过 70 字。')
+ data[at].name=n;persist();render()
+}
+$('add').onclick=()=>{let n=prompt('游戏和显示模式，例如 梦之形 · 窗口 1600×900')?.trim();if(!n)return;if(n.length>70||data.some(x=>x.name===n)||data.length>=40)return alert('请检查名称是否重复、过长或场景已满。');at=data.push(scenario(n))-1;persist();render()}
+$('remove').onclick=()=>{if(at>1&&confirm('删除此场景及全部记录？')){data.splice(at,1);at=0;persist();render()}}
+$('read').onclick=()=>$('file').click()
+for(let [n,url] of Object.entries(sites)){let a=el('a',n+' ↗');a.href=url;a.target='_blank';a.rel='noreferrer';$('links').append(a)}
+let h=el('tr','');['输入法','截图','版本',...fields,'结果','备注'].forEach(n=>h.append(el('th',n)));$('head').append(h)
+
+
+function checkPics(list){
+ if(list===undefined)return []
+ if(!Array.isArray(list)||list.length>250)throw Error('图片数量异常')
+ return list.map(p=>{
+ if(!p||typeof p.src!=='string'||typeof p.caption!=='string'||p.caption.length>300||p.src.length>28*MB||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p.src))throw Error('图片格式错误')
+ return {src:p.src,caption:p.caption}
+ })
+}
+function bytesURL(src){let raw=atob(src.slice(src.indexOf(',')+1)),a=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)a[i]=raw.charCodeAt(i);return a}
+function imageBytes(src){return Math.floor((src.length-src.indexOf(',')-1)*3/4)-(src.endsWith('==')?2:src.endsWith('=')?1:0)}
+function total(d){let n=0,b=0;for(const g of d)for(const r of g.rows)for(const p of r.shots||[]){n++;b+=imageBytes(p.src)}return {n,b}}
+function validateAll(d){const z=total(d);if(z.b>limit||z.n>500)throw Error('超出总量限制');return d}
+function toURL(blob){return new Promise((ok,no)=>{let r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(Error('读取失败'));r.readAsDataURL(blob)})}
+const enc=new TextEncoder(),dec=new TextDecoder()
+const crcTable=Uint32Array.from({length:256},(_,k)=>{for(let i=0;i<8;i++)k=k&1?(k>>>1)^0xedb88320:k>>>1;return k})
+function crc(a){let c=0xffffffff;for(let i=0;i<a.length;i++)c=(c>>>8)^crcTable[(c^a[i])&255];return (c^0xffffffff)>>>0}
+function zipFiles(files){
+ const body=[],dir=[];let offset=0,ds=0
+ for(const [file,a] of files){
+  const n=enc.encode(file),c=crc(a)
+  const header=new Uint8Array(30+n.length),v=new DataView(header.buffer)
+  v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,2048,true);v.setUint16(12,33,true)
+  v.setUint32(14,c,true);v.setUint32(18,a.length,true);v.setUint32(22,a.length,true);v.setUint16(26,n.length,true);header.set(n,30)
+  const d=new Uint8Array(46+n.length),dv=new DataView(d.buffer)
+  dv.setUint32(0,0x02014b50,true);dv.setUint16(4,20,true);d.set(header.subarray(4,30),6);dv.setUint32(42,offset,true);d.set(n,46)
+  body.push(header,a);dir.push(d);ds+=d.length;offset+=header.length+a.length
+ }
+ const end=new Uint8Array(22),ev=new DataView(end.buffer)
+ ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);ev.setUint32(12,ds,true);ev.setUint32(16,offset,true)
+ return new Blob([...body,...dir,end],{type:'application/zip'})
+}
+function makePack(d){
+ const files=[]
+ const games=d.map((g,gi)=>({name:g.name,rows:g.rows.map((r,i)=>({ime:names[i],v:r.v,a:r.a,note:r.note,shots:r.shots.map((p,k)=>{
+  const mime=p.src.split(';')[0].slice(5),ext=mime.split('/')[1]
+  const path='场景'+(gi+1)+'-'+g.name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,36)+'/'+String(i+1).padStart(2,'0')+'-'+names[i]+'-'+(k+1)+'.'+ext
+  files.push([path,bytesURL(p.src)])
+  return {path,mime,caption:p.caption}
+ })}))}))
+ files.unshift(['records.json',enc.encode(JSON.stringify({format:'qj-game-4',fields,opts,games},null,2))])
+ return zipFiles(files)
+}
+async function readPack(buf){
+ const v=new DataView(buf),files=new Map();let k=0
+ while(k+30<=buf.byteLength&&v.getUint32(k,true)===0x04034b50){
+  if(v.getUint16(k+8,true)!==0||v.getUint16(k+6,true)!==2048||files.size>500)throw Error('请使用原始 ZIP')
+  let n=v.getUint16(k+26,true),start=k+30+n+v.getUint16(k+28,true),len=v.getUint32(k+18,true)
+  let name=dec.decode(new Uint8Array(buf,k+30,n)),a=new Uint8Array(buf,start,len)
+  if(len>20*MB||files.has(name)||crc(a)!==v.getUint32(k+14,true))throw Error('附件损坏')
+  files.set(name,a);k=start+len
+ }
+ if(v.getUint32(k,true)!==0x02014b50||v.getUint32(buf.byteLength-22,true)!==0x06054b50)throw Error('压缩包不完整')
+ const m=JSON.parse(dec.decode(files.get('records.json')))
+ if(m.format!=='qj-game-4'||!Array.isArray(m.games)||m.games.length>40)throw Error('格式不符')
+ files.delete('records.json')
+ for(const g of m.games)for(const [i,r] of g.rows.entries()){
+  if(r.ime!==names[i])throw Error('输入法顺序不符')
+  for(const p of r.shots){
+   if(!validMime.includes(p.mime)||!files.has(p.path))throw Error('未找到原图')
+   p.src=await toURL(new Blob([files.get(p.path)],{type:p.mime}));files.delete(p.path)
+  }
+ }
+ if(files.size)throw Error('存在未关联附件')
+ return validateAll(clean(m.games))
+}
+
+let db,timer,dirty=false,seq=0,idx=0,busy=false
+function state(t){$('state').textContent=$('status').textContent=t}
+function counts(){
+ const z=total(data)
+ $('totals').textContent='全部场景共 '+z.n+' 张截图 · '+(z.b/MB).toFixed(1)+' / 128 MiB'
+}
+function persist(){
+ dirty=true;seq++;counts();clearTimeout(timer)
+ if(!db)return state('无法自动保存，请导出 ZIP 备份')
+ state('保存中…');timer=setTimeout(flush,400)
+}
+function flush(){
+ clearTimeout(timer)
+ if(!dirty||!db)return
+ const id=seq
+ function fail(){if(seq===id)state('暂存失败，请导出 ZIP 备份')}
+ try{
+ const t=db.transaction('work','readwrite')
+ t.oncomplete=()=>{if(id===seq){dirty=false;state('已暂存到此浏览器')}}
+ t.onabort=fail
+ t.objectStore('work').put({data,at},'last')
+ }catch{fail()}
+}
+window.addEventListener('beforeunload',e=>{if(dirty||busy){e.preventDefault();e.returnValue=''}})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()})
+async function init(){
+ document.body.inert=true
+ try{
+ const x=await new Promise((ok,no)=>{
+ const q=indexedDB.open(key,1)
+ q.onupgradeneeded=()=>q.result.createObjectStore('work')
+ q.onerror=q.onblocked=no
+ q.onsuccess=()=>{const a=q.result.transaction('work').objectStore('work').get('last')
+ a.onerror=no;a.onsuccess=()=>ok([q.result,a.result])}
+ })
+ if(x[1]){data=validateAll(clean(x[1].data));at=data[x[1].at]?x[1].at:1}
+ db=x[0];state(x[1]?'已恢复上次暂存':'空白表 · 可导入公开测试 ZIP')
+ }catch{state('暂存不可用，请手动导入并导出 ZIP')}
+ document.body.inert=false;render();counts()
+}
+function bindDrop(node,fn){
+ node.ondragover=e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();node.classList.add('hot')}}
+ node.ondragleave=()=>node.classList.remove('hot')
+ node.ondrop=e=>{e.preventDefault();node.classList.remove('hot');if(!busy&&e.dataTransfer.files.length)fn([...e.dataTransfer.files])}
+}
+function labelPic(b,r){b.textContent=r.shots.length?r.shots.length+' 张':'＋ 截图';b.className=r.shots.length?'has':''}
+function photoCell(tr,r,i){
+ const td=el('td',''),b=el('button','');b.id='pic'+i;b.onclick=()=>show(i);labelPic(b,r);td.append(b);tr.append(td)
+ bindDrop(tr,files=>{show(i);attach(files)})
+}
+function current(){return data[at].rows[idx]}
+function show(i){
+ if(busy)return
+ idx=i;$('where').textContent=data[at].name+' · '+(i+1)+' / '+names.length;$('who').textContent=names[i]
+ $('memo').value=current().note;$('prev').disabled=i===0;$('next').disabled=i===names.length-1
+ gallery();if(!$('panel').open)$('panel').showModal()
+ $('panel').scrollTop=0
+}
+function gallery(msg=''){
+ const r=current(),g=$('gallery');g.replaceChildren();labelPic($('pic'+idx),r)
+ $('photoStatus').textContent=msg||('本项 '+r.shots.length+' 张 · 截图可留空')
+ r.shots.forEach((p,k)=>{
+ let f=el('figure',''),img=new Image(),x=document.createElement('input'),b=el('button','删除')
+ img.src=p.src;img.alt='截图 '+(k+1);img.onclick=()=>{$('large').src=p.src;$('large').className='';$('zoom').showModal()}
+ x.placeholder='图 '+(k+1)+' · 可选说明';x.maxLength=300;x.value=p.caption;x.oninput=()=>{p.caption=x.value;persist()}
+ b.onclick=()=>{if(!busy&&confirm('删除本项第 '+(k+1)+' 张截图？')){r.shots.splice(k,1);persist();gallery()}}
+ f.append(img,x,b);g.append(f)
+ })
+}
+async function attach(files){
+ if(busy||!files.length)return
+ busy=true;const r=current();let n=0,dup=0,err=new Set()
+ $('photoStatus').textContent='正在读取图片…'
+ try{for(const f of files){
+ try{
+ const z=total(data)
+ if(!validMime.includes(f.type))throw Error('格式不支持')
+ if(f.size>20*MB||z.b+f.size>limit||z.n>=500||r.shots.length>=250)throw Error('超过容量或张数限制')
+ const src=await toURL(f)
+ if(r.shots.some(p=>p.src===src)){dup++;continue}
+ const img=new Image();img.src=src;await img.decode()
+ r.shots.push({src,caption:''});n++;persist()
+ }catch(e){err.add(e.name==='EncodingError'?'图片损坏':e.message)}
+ }}finally{busy=false;gallery('新增 '+n+' 张'+(dup?'，跳过重复 '+dup+' 张':'')+(err.size?'，'+[...err].join('、'):''))}
+}
+$('panel').oncancel=e=>{if(busy)e.preventDefault()}
+$('close').onclick=()=>{if(!busy)$('panel').close()}
+$('prev').onclick=()=>show(idx-1);$('next').onclick=()=>show(idx+1)
+$('memo').oninput=e=>{current().note=e.target.value;$('body').rows[idx].querySelector('.note').value=current().note;persist()}
+$('large').onclick=()=>$('large').classList.toggle('actual')
+$('zoomClose').onclick=()=>$('zoom').close()
+$('pick').onclick=()=>$('images').click()
+$('images').onchange=e=>{attach([...e.target.files]);e.target.value=''}
+bindDrop($('drop'),attach)
+document.addEventListener('paste',e=>{
+ if(!$('panel').open||$('zoom').open)return
+ const files=[...e.clipboardData.files];if(files.length){e.preventDefault();attach(files)}
+})
+function download(ext){
+ if(busy)return alert('请等图片读取完成。')
+ try{
+ const a=el('a',''),blob=ext==='zip'?makePack(data):new Blob([JSON.stringify(data)],{type:'application/json'})
+ a.href=URL.createObjectURL(blob);a.download='游戏输入法横测-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }catch{alert('导出失败，请尝试另一种格式。')}
+}
+$('save').onclick=()=>download('json');$('pack').onclick=$('pack2').onclick=()=>download('zip')
+$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ e.target.value='';document.body.inert=true
+ try{
+ if(f.size>190*MB)throw Error('文件过大')
+ const v=/\.zip$/i.test(f.name)?await readPack(await f.arrayBuffer()):validateAll(clean(JSON.parse(await f.text())))
+ if(confirm('导入 '+v.length+' 个场景、'+total(v).n+' 张截图，将替换当前记录和 '+total(data).n+' 张截图。确定继续？')){data=v;if(!data[at])at=1;persist();render()}
+ }catch{alert('未导入，请使用本表导出的完整 ZIP 或横测 JSON。当前记录保留。')}
+ finally{document.body.inert=false}
+}
+init()
+</script></html>
